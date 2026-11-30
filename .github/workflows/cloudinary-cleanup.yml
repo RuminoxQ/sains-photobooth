@@ -25,7 +25,7 @@ jobs:
       - name: Delete Cloudinary uploads older than 24 hours
         run: node scripts/cloudinary-cleanup.mjs
         env:
-          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME || 'whgs8x00' }}
           CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
           CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
           MAX_AGE_HOURS: 24
