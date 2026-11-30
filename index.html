@@ -2249,6 +2249,28 @@ function boxBlur(src, w, h, r) {
   }
   return out;
 }
+// Can this browser filter while drawing on a canvas? (Safari on iPad/iPhone can't, so we filter the pixels ourselves.)
+const CANVAS_FILTER = (() => {
+  try {
+    const c = document.createElement('canvas'); c.width = c.height = 1;
+    const x = c.getContext('2d', { willReadFrequently: true }); if (!('filter' in x)) return false;
+    x.filter = 'grayscale(1)'; x.fillStyle = '#f00'; x.fillRect(0, 0, 1, 1);
+    const d = x.getImageData(0, 0, 1, 1).data; return Math.abs(d[0] - d[1]) < 8;
+  } catch (e) { return false; }
+})();
+var fxCanvas = null;
+// Draw one photo cell (video frame) with the chosen filter. scale = device pixels per layout pixel.
+function drawCellFiltered(ctx, src, r, type, scale) {
+  if (!type || type === 'none') { drawCover(ctx, src, r.x, r.y, r.w, r.h); return; }
+  if (CANVAS_FILTER) { ctx.filter = FILTER_CSS[type] || 'none'; drawCover(ctx, src, r.x, r.y, r.w, r.h); ctx.filter = 'none'; return; }
+  const w = Math.max(2, Math.round(r.w * scale)), h = Math.max(2, Math.round(r.h * scale));
+  if (!fxCanvas) fxCanvas = document.createElement('canvas');
+  if (fxCanvas.width < w || fxCanvas.height < h) { fxCanvas.width = Math.max(w, fxCanvas.width); fxCanvas.height = Math.max(h, fxCanvas.height); }
+  const fx = fxCanvas.getContext('2d', { willReadFrequently: true });
+  drawCover(fx, src, 0, 0, w, h);
+  const id = fx.getImageData(0, 0, w, h); applyFilter(id, type); fx.putImageData(id, 0, 0);
+  ctx.drawImage(fxCanvas, 0, 0, w, h, r.x, r.y, r.w, r.h);
+}
 function applyFilter(img, type) {
   const d = img.data, W = img.width, H = img.height;
   let blur = null;
@@ -2605,14 +2627,13 @@ async function renderLive() {
   const RECTS = rectsFor(S.layout);
   const vids = await Promise.all(RECTS.map((r, i) => (S.clips[i] ? loadVid(S.clips[i].url) : null)));
   const active = vids.filter(Boolean); if (!active.length) return null;
-  const filt = FILTER_CSS[S.filter] || 'none', canFilter = 'filter' in ctx;
+  const fxType = S.filter, fxScale = small ? sc : 1;
   const draw = () => {
     ctx.drawImage(layers.under, 0, 0);
     RECTS.forEach((r, i) => {
       const v = vids[i]; if (!v || !v.videoWidth) return;
       ctx.save(); cellPath(ctx, r); ctx.clip();
-      if (canFilter) ctx.filter = filt;
-      drawCover(ctx, v, r.x, r.y, r.w, r.h);
+      drawCellFiltered(ctx, v, r, fxType, fxScale);
       ctx.restore();
     });
     ctx.drawImage(layers.over, 0, 0);
@@ -2839,12 +2860,14 @@ function startReviewLive(lay, where) {
     const v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v.src = clip.url;
     RL.vids.push(v); return { r, v };
   });
-  const filt = FILTER_CSS[S.filter] || 'none';
-  let phase = 'play', holdUntil = 0, started = performance.now();
+  let phase = 'play', holdUntil = 0, started = performance.now(), lastDraw = 0;
   const playAll = () => { started = performance.now(); cells.forEach((x) => { if (x) { x.v.currentTime = 0; x.v.play().catch(() => {}); } }); };
   const draw = () => {
     if (token !== RL.token) return;
     const now = performance.now();
+    // filtering pixels by hand (Safari) costs more, so redraw at the clip's own frame rate
+    if (!CANVAS_FILTER && S.filter !== 'none' && now - lastDraw < 62) { requestAnimationFrame(draw); return; }
+    lastDraw = now;
     ctx.setTransform(k, 0, 0, k, 0, 0);
     ctx.drawImage(lay.under, 0, 0);
     let anyPlaying = false;
@@ -2854,8 +2877,8 @@ function startReviewLive(lay, where) {
         const v = x.v;
         if (!v.ended && v.readyState >= 2) {
           anyPlaying = true;
-          ctx.save(); cellPath(ctx, x.r); ctx.clip(); ctx.filter = filt;
-          drawCover(ctx, v, x.r.x, x.r.y, x.r.w, x.r.h); ctx.restore();
+          ctx.save(); cellPath(ctx, x.r); ctx.clip();
+          drawCellFiltered(ctx, v, x.r, S.filter, k); ctx.restore();
         } else if (!v.ended) anyPlaying = true; // still loading
       }
       if (!anyPlaying || now - started > 15000) { phase = 'hold'; holdUntil = now + 2000; } // freeze on the real photos
@@ -3722,7 +3745,7 @@ const rpDrop = $('#rpDrop');
 rpDrop.addEventListener('drop', (e) => { e.preventDefault(); rpAdd(Array.from(e.dataTransfer.files || [])); });
 window.__boothReprint = { RP, rpSheets, rpAdd };
 window.__boothClean = cleanFolder;
-window.__boothPerf = () => ({ slow: SLOW_DEVICE, why: SLOW_WHY });
+window.__boothPerf = () => ({ slow: SLOW_DEVICE, why: SLOW_WHY, canvasFilter: CANVAS_FILTER });
 
 dd.addEventListener('click', (e) => { if (e.target === dd) dd.close(); });
 
