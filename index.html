@@ -734,6 +734,32 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
   .actions .btn{flex:none;padding-inline:24px}
 }
 .qr-exp{display:block;margin-top:4px;font-size:12px;font-weight:700;color:var(--eyebrow)}
+#video{transform:scale(var(--z,1));transform-origin:50% 50%}
+#app.mirror #video{transform:scale(calc(var(--z,1) * -1),var(--z,1))}
+.prep{position:absolute;left:50%;bottom:24px;transform:translateX(-50%);display:flex;align-items:center;gap:14px;padding:10px 10px 10px 16px;border-radius:999px;background:rgba(21,17,14,.78);box-shadow:0 18px 50px rgba(0,0,0,.35);z-index:6;max-width:calc(100vw - 24px)}
+.prep[hidden]{display:none}
+.prep-zoom{display:flex;align-items:center;gap:10px;color:#fff}
+.prep-zoom[hidden]{display:none}
+.zbtn{width:46px;height:46px;border-radius:50%;border:1.5px solid rgba(255,255,255,.35);background:rgba(255,255,255,.08);color:#fff;display:grid;place-items:center;cursor:pointer;flex:none}
+.zbtn:active{background:rgba(255,255,255,.22)}
+.zbtn .i{width:22px;height:22px}
+#zoomRange{width:clamp(120px,22vw,260px);accent-color:var(--accent);height:30px}
+.zval{min-width:52px;font-weight:800;font-variant-numeric:tabular-nums;font-size:17px;text-align:center}
+.prep-go{min-height:62px;font-size:22px;padding:0 30px;white-space:nowrap}
+#app.prepping .filmstrip,#app.prepping .countdown{display:none}
+#app.prepping .shot-pill .dots{display:none}
+#screen-shoot{touch-action:none}
+@media (max-width:640px){
+  .prep{flex-direction:column;border-radius:26px;padding:12px;gap:10px;width:calc(100vw - 24px)}
+  .prep-go{width:100%;justify-content:center;min-height:56px;font-size:20px}
+  #zoomRange{width:auto;flex:1}.prep-zoom{width:100%}
+}
+@media (orientation:landscape) and (max-height:540px){
+  .prep{bottom:8px;padding:6px 6px 6px 12px;gap:10px}
+  .zbtn{width:36px;height:36px}
+  .prep-go{min-height:44px;font-size:17px;padding:0 18px}
+  .zval{font-size:15px;min-width:44px}
+}
 </style>
 <style id="pageStyle"></style>
 </head>
@@ -844,6 +870,15 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
       <p class="cue" id="cue">Get ready</p>
     </div>
     <div class="filmstrip" id="filmstrip"></div>
+    <div class="prep" id="prep" hidden>
+      <div class="prep-zoom" id="prepZoom">
+        <button class="zbtn" id="zoomOut" type="button" aria-label="Zoom out"><svg class="i"><use href="#i-minus"/></svg></button>
+        <input type="range" id="zoomRange" min="1" max="2.5" step="0.01" value="1" aria-label="Zoom">
+        <button class="zbtn" id="zoomIn" type="button" aria-label="Zoom in"><svg class="i"><use href="#i-plus"/></svg></button>
+        <span class="zval" id="zoomVal">1.0×</span>
+      </div>
+      <button class="btn-go prep-go" id="btnReady" type="button">I’m ready <svg class="i"><use href="#i-arrow"/></svg></button>
+    </div>
   </section>
 
   <!-- 3. REVIEW -->
@@ -1070,6 +1105,8 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
 
     <fieldset>
       <legend>Shooting</legend>
+      <div class="field"><label for="s-prep">“Get ready” step before the countdown</label><input class="switch" type="checkbox" id="s-prep" data-setting="prepStep"><p class="help">Guests see themselves in the frame, adjust the zoom and get into position, then tap <b>I’m ready</b> to start. If nobody taps within 90 seconds the booth goes back to the start screen.</p></div>
+      <div class="field"><label for="s-gzoom">Let guests zoom</label><input class="switch" type="checkbox" id="s-gzoom" data-setting="guestZoom"><p class="help">Shows the zoom slider in the Get ready step (pinch or scroll works too). Uses the camera’s real zoom when it has one (most phones and tablets), otherwise crops in — up to 2.5×.</p></div>
       <div class="field"><span class="fl">Countdown</span>
         <div class="seg" role="radiogroup" aria-label="Countdown seconds">
           <label><input type="radio" name="countdown" data-setting="countdown" data-type="number" value="3"><span>3s</span></label>
@@ -1437,7 +1474,7 @@ const KEY = 'photobooth.settings.v1';
 const DEFAULTS = {
   theme: 'auto', title: 'Photobooth', subtitle: '', paper: '#f7f0e5', layout: 'strip',
   cameraId: '', facing: 'front', resolution: '4k', enhance: 'natural', denoise: 'normal', mirrorPreview: true, mirrorPhotos: true,
-  countdown: 3, pause: 2, shotCount: 5, perf: 'auto', printPaper: 'selphy', eventFrame: 'evergreen', guestDesigns: true, keepAwake: true, sound: true, liveEnabled: false, gifEnd: 'loop', motionFormat: 'gif', gifSize: 'full', qrMode: 'gallery',
+  countdown: 3, pause: 2, prepStep: true, guestZoom: true, prepTimeout: 90, shotCount: 5, perf: 'auto', printPaper: 'selphy', eventFrame: 'evergreen', guestDesigns: true, keepAwake: true, sound: true, liveEnabled: false, gifEnd: 'loop', motionFormat: 'gif', gifSize: 'full', qrMode: 'gallery',
   printEnabled: true, twoUp: true, qrEnabled: true, qrPrint: 'both', printQrLink: 'video',
   uploadService: 'cloudinary', cloudName: 'whgs8x00', cloudPreset: 'photobooth', imgbbKey: '', customUrl: '', customField: 'file', customPath: 'url',
   downloadEnabled: true, autoSave: false, saveOriginals: false, dayFolders: true, cloudExpiry: true, folderCleanup: false, autoReset: 60, hideSettings: false,
@@ -1812,6 +1849,7 @@ async function openBestCamera({ preferId } = {}) {
     S.stream = null; toast('Camera disconnected — looking for another one…');
     startCamera();
   });
+  readZoomCaps(); setZoom(1);
   await refreshCameraList();
   paintCameraUI();
   requestWakeLock();
@@ -1914,7 +1952,7 @@ $('#layouts').addEventListener('click', (e) => {
 /* ---------- shooting ---------- */
 function layoutGuide() {
   const L = LAYOUTS[S.layout], W = window.innerWidth, H = window.innerHeight;
-  const small = W < 700, short = H < 540 && W > H, top = short ? 50 : small ? 84 : 100, bottom = short ? 62 : small ? 104 : 136, side = short ? 60 : small ? 14 : 48;
+  const small = W < 700, short = H < 540 && W > H, top = short ? 50 : small ? 84 : 100, bottom = short ? 72 : small ? 104 : 136, side = short ? 60 : small ? 14 : 48;
   const aw = W - side * 2, ah = H - top - bottom;
   let w = aw, h = w / L.aspect; if (h > ah) { h = ah; w = h * L.aspect; }
   const x = (W - w) / 2, y = top + (ah - h) / 2;
@@ -1925,13 +1963,74 @@ function layoutGuide() {
 }
 window.addEventListener('resize', () => { if (S.screen === 'shoot') layoutGuide(); });
 
+/* ---------- zoom + "get ready" ---------- */
+var Z = { level: 1, digital: 1, hw: null };
+const clampN = (v, a, b) => Math.min(b, Math.max(a, v));
+function zoomTrack() { return S.stream && S.stream.getVideoTracks()[0]; }
+function readZoomCaps() {
+  const t = zoomTrack(); Z.hw = null;
+  try { const c = t && t.getCapabilities && t.getCapabilities(); if (c && c.zoom && c.zoom.max > c.zoom.min) Z.hw = { min: c.zoom.min, max: c.zoom.max }; } catch (e) {}
+}
+const zoomMax = () => (Z.hw ? Math.min(Z.hw.max / Z.hw.min, 5) : 2.5);
+var zoomApplyTimer = null;
+function setZoom(z, { quiet } = {}) {
+  z = clampN(Number(z) || 1, 1, zoomMax()); Z.level = z;
+  if (Z.hw) {
+    Z.digital = 1;
+    const t = zoomTrack(), v = clampN(Z.hw.min * z, Z.hw.min, Z.hw.max);
+    clearTimeout(zoomApplyTimer); // phones dislike a flood of changes while dragging
+    zoomApplyTimer = setTimeout(() => { if (t) t.applyConstraints({ advanced: [{ zoom: v }] }).catch(() => { Z.hw = null; setZoom(Z.level); }); }, 30);
+  } else Z.digital = z;
+  app.style.setProperty('--z', String(Z.digital));
+  const r = $('#zoomRange'); if (r) { r.max = String(zoomMax()); if (!quiet) r.value = String(z); }
+  const lab = $('#zoomVal'); if (lab) lab.textContent = z.toFixed(1) + '×';
+}
+// one-shot "get ready" wait: resolves true on I'm ready, false if cancelled or timed out
+var prepDone = null;
+function waitReady(token) {
+  const app_ = app; app_.classList.add('prepping');
+  $('#prep').hidden = false; $('#prepZoom').hidden = !settings.guestZoom;
+  $('#shotLabel').textContent = window.innerWidth < 560 ? 'Get ready' : 'Get ready — fit everyone in the frame';
+  $('#guideTag').classList.add('show');
+  setZoom(Z.level);
+  return new Promise((res) => {
+    const limit = Math.max(20, Number(settings.prepTimeout) || 90) * 1000;
+    let last = Date.now();
+    const poke = () => { last = Date.now(); };
+    const tick = setInterval(() => { if (token !== S.runToken) end(false); else if (Date.now() - last > limit) { end(false); abortShoot(); } }, 1000);
+    const end = (ok) => {
+      if (!prepDone) return; prepDone = null;
+      clearInterval(tick); ['pointerdown', 'keydown', 'wheel'].forEach((ev) => document.removeEventListener(ev, poke, true));
+      app_.classList.remove('prepping'); $('#prep').hidden = true; res(ok);
+    };
+    ['pointerdown', 'keydown', 'wheel'].forEach((ev) => document.addEventListener(ev, poke, true));
+    prepDone = end;
+    setTimeout(() => { try { $('#btnReady').focus({ preventScroll: true }); } catch (e) {} }, 50);
+  });
+}
+$('#btnReady').addEventListener('click', () => { if (prepDone) { audio(); prepDone(true); } });
+$('#zoomRange').addEventListener('input', (e) => setZoom(e.target.value, { quiet: true }));
+$('#zoomIn').addEventListener('click', () => setZoom(Math.round((Z.level + 0.25) * 4) / 4));
+$('#zoomOut').addEventListener('click', () => setZoom(Math.round((Z.level - 0.25) * 4) / 4));
+// pinch and scroll to zoom while getting ready
+(() => {
+  const el = $('#screen-shoot'), pts = new Map(); let d0 = 0, z0 = 1;
+  const dist = () => { const [a, b] = [...pts.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
+  el.addEventListener('pointerdown', (e) => { if (!prepDone || !settings.guestZoom) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 2) { d0 = dist(); z0 = Z.level; } });
+  el.addEventListener('pointermove', (e) => { if (!pts.has(e.pointerId)) return; pts.set(e.pointerId, { x: e.clientX, y: e.clientY }); if (pts.size === 2 && d0 > 20) setZoom(z0 * dist() / d0); });
+  ['pointerup', 'pointercancel', 'pointerleave'].forEach((ev) => el.addEventListener(ev, (e) => { pts.delete(e.pointerId); d0 = 0; }));
+  el.addEventListener('wheel', (e) => { if (!prepDone || !settings.guestZoom) return; e.preventDefault(); setZoom(Z.level * Math.exp(-e.deltaY / 600)); }, { passive: false });
+})();
+
 // The part of the camera frame that sits inside the on-screen guide.
 function sourceRect() {
   const vw = video.videoWidth, vh = video.videoHeight, g = S.guide;
   if (!vw || !vh || !g) return null;
   const ew = video.clientWidth, eh = video.clientHeight, sc = Math.max(ew / vw, eh / vh);
   const ox = (ew - vw * sc) / 2, oy = (eh - vh * sc) / 2;
-  let sx = (g.x - ox) / sc, sy = (g.y - oy) / sc, sw = g.w / sc, sh = g.h / sc;
+  // digital zoom scales the preview about its centre, so map the guide back through it
+  const z = Z.digital || 1, gx = ew / 2 + (g.x - ew / 2) / z, gy = eh / 2 + (g.y - eh / 2) / z;
+  let sx = (gx - ox) / sc, sy = (gy - oy) / sc, sw = g.w / z / sc, sh = g.h / z / sc;
   sx = Math.max(0, sx); sy = Math.max(0, sy); sw = Math.min(sw, vw - sx); sh = Math.min(sh, vh - sy);
   return { sx, sy, sw, sh };
 }
@@ -2099,6 +2198,10 @@ async function runShots(indices, mode) {
   setScreen('shoot'); layoutGuide(); setRec(false); perfWatch(3000);
   paintPill(indices[0]); paintFilmstrip(indices[0]);
   const tag = $('#guideTag'); tag.classList.toggle('show', mode === 'session');
+  if (settings.prepStep) {
+    if (!(await waitReady(token)) || token !== S.runToken) { tag.classList.remove('show'); return; }
+    paintPill(indices[0]); tag.classList.toggle('show', mode === 'session');
+  }
   await wait(500);
   for (const idx of indices) {
     if (token !== S.runToken) { tag.classList.remove('show'); return; }
@@ -2146,6 +2249,7 @@ function showNextUp(ms, token) {
   box.classList.add('show'); tick();
 }
 function abortShoot() {
+  if (prepDone) prepDone(false);
   $('#nextUp').classList.remove('show'); $('#guideTag').classList.remove('show');
   S.runToken++; setRec(false); $('#countdown').hidden = true; $('#freeze').classList.remove('show'); $('#nice').classList.remove('show');
   if (S.runMode === 'retake' && S.shots.every(Boolean)) goReview(); else finish();
@@ -2155,6 +2259,7 @@ function beginSession() {
   clearClips(); S.all = null; S.pick = [];
   S.shots = new Array(N).fill(null); S.thumbs = new Array(N).fill(null); S.clips = new Array(N).fill(null);
   S.filter = 'none'; S.copies = 1; S.savedThisSession = false; S.stickers = []; S.selSticker = null; S.sessionId = stamp(); invalidateOutputs();
+  setZoom(1);
   runShots([...Array(N).keys()], 'session');
 }
 
@@ -4001,6 +4106,8 @@ document.addEventListener('keydown', (e) => {
   if (e.shiftKey && (e.key === 'S' || e.key === 's')) { e.preventDefault(); openSettings(); return; }
   if (S.screen === 'review' && S.selSticker && (e.key === 'Delete' || e.key === 'Backspace')) { e.preventDefault(); removeSticker(S.selSticker); return; }
   if (S.screen === 'start' && e.code === 'Space' && !e.repeat && tag !== 'button') { e.preventDefault(); audio(); beginSession(); }
+  else if (S.screen === 'shoot' && prepDone && (e.code === 'Space' || e.key === 'Enter') && !e.repeat) { e.preventDefault(); audio(); prepDone(true); }
+  else if (S.screen === 'shoot' && prepDone && (e.key === '+' || e.key === '=' || e.key === '-')) setZoom(Z.level + (e.key === '-' ? -0.25 : 0.25));
   else if (S.screen === 'shoot' && e.key === 'Escape') abortShoot();
 });
 
