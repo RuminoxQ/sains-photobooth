@@ -733,6 +733,7 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
   .share-go .btn,.share-go .btn-go{flex:none!important;padding:0 26px}
   .actions .btn{flex:none;padding-inline:24px}
 }
+.qr-exp{display:block;margin-top:4px;font-size:12px;font-weight:700;color:var(--eyebrow)}
 </style>
 <style id="pageStyle"></style>
 </head>
@@ -1161,6 +1162,7 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
       </div>
       <div class="field" data-show="cloudinary"><label for="s-cloud">Cloud name</label><input type="text" id="s-cloud" data-setting="cloudName" autocomplete="off" spellcheck="false" placeholder="e.g. my-event-booth"><p class="help">Shown on your Cloudinary dashboard after you sign up free at cloudinary.com.</p></div>
       <div class="field" data-show="cloudinary"><label for="s-preset">Upload preset</label><input type="text" id="s-preset" data-setting="cloudPreset" autocomplete="off" spellcheck="false" placeholder="e.g. photobooth"><p class="help">In Cloudinary: Settings › Upload › Upload presets › Add, set <strong>Signing mode: Unsigned</strong>, save, and paste its name here. Guests get a direct res.cloudinary.com link to their photo or video.</p></div>
+      <div class="field" data-show="cloudinary"><label for="s-cexp">Photos expire after 24 hours</label><input class="switch" type="checkbox" id="s-cexp" data-setting="cloudExpiry"><p class="help">Tells guests under the QR code that the link lasts 24 hours, so they save it the same day. The deleting itself is done every hour by the cleanup job in your GitHub repo (see the README there).</p></div>
       <div class="field" data-show="imgbb"><label for="s-imgbb">ImgBB API key</label><input type="password" id="s-imgbb" data-setting="imgbbKey" autocomplete="off" spellcheck="false"><p class="help">Get one free at api.imgbb.com. The QR opens the image file directly (i.ibb.co). ImgBB can’t host videos. Stored only in this browser.</p></div>
       <div class="field" data-show="custom"><label for="s-curl">Upload URL</label><input type="url" id="s-curl" data-setting="customUrl" placeholder="https://example.com/upload" spellcheck="false"><p class="help">Receives a POST with the image as a form file. Must allow cross-origin requests.</p></div>
       <div class="field" data-show="custom"><label for="s-cfield">File field name</label><input type="text" id="s-cfield" data-setting="customField" spellcheck="false"></div>
@@ -1181,6 +1183,7 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
       <div class="field"><label for="s-autosave">Save every session automatically</label><input class="switch" type="checkbox" id="s-autosave" data-setting="autoSave"><p class="help">Saves the finished print (and the GIF when it’s on) after every session — to the save folder, or to Downloads when no folder is chosen.</p></div>
       <div class="field"><label for="s-orig">Also save the original photos</label><input class="switch" type="checkbox" id="s-orig" data-setting="saveOriginals"><p class="help">Each photo on its own, full camera quality, without the frame — handy for an event album.</p></div>
       <div class="field"><label for="s-dayf">New folder for each day</label><input class="switch" type="checkbox" id="s-dayf" data-setting="dayFolders"><p class="help">Puts files in a dated subfolder, e.g. 2026-11-16.</p></div>
+      <div class="field"><label for="s-fclean">Delete saved photos after 24 hours</label><input class="switch" type="checkbox" id="s-fclean" data-setting="folderCleanup"><p class="help">Photos, GIFs and videos in the save folder (and its dated folders) are deleted once they are more than 24 hours old. Runs when the booth opens and every hour while it’s open. Other files are never touched. Deleted files can’t be recovered or reprinted.</p></div>
     </fieldset>
 
     <fieldset>
@@ -1437,7 +1440,7 @@ const DEFAULTS = {
   countdown: 3, pause: 2, shotCount: 5, perf: 'auto', printPaper: 'selphy', eventFrame: 'evergreen', guestDesigns: true, keepAwake: true, sound: true, liveEnabled: false, gifEnd: 'loop', motionFormat: 'gif', gifSize: 'full', qrMode: 'gallery',
   printEnabled: true, twoUp: true, qrEnabled: true, qrPrint: 'both', printQrLink: 'video',
   uploadService: 'cloudinary', cloudName: 'whgs8x00', cloudPreset: 'photobooth', imgbbKey: '', customUrl: '', customField: 'file', customPath: 'url',
-  downloadEnabled: true, autoSave: false, saveOriginals: false, dayFolders: true, autoReset: 60, hideSettings: false,
+  downloadEnabled: true, autoSave: false, saveOriginals: false, dayFolders: true, cloudExpiry: true, folderCleanup: false, autoReset: 60, hideSettings: false,
   font: 'bricolage', textColor: 'auto', logoSize: 'm', showTitle: true, corners: 'square',
   stickersEnabled: true, hiddenStickers: []
 };
@@ -1567,12 +1570,13 @@ async function folderLoad() {
   const h = await IDB.get('saveFolder');
   if (h && h.kind === 'directory') { FOLDER.handle = h; try { FOLDER.ok = (await folderPerm(h, false)) === 'granted'; } catch (e) { FOLDER.ok = false; } }
   paintFolder();
+  autoClean();
   if (FOLDER.handle && !FOLDER.ok) toast(`Save folder “${FOLDER.handle.name}” needs permission again — it will ask when you press Start.`, 6000);
 }
 async function folderEnsure(ask) {
   if (!FOLDER.handle) return false;
   try { FOLDER.ok = (await folderPerm(FOLDER.handle, ask)) === 'granted'; } catch (e) { FOLDER.ok = false; }
-  paintFolder(); return FOLDER.ok;
+  paintFolder(); if (FOLDER.ok) autoClean(); return FOLDER.ok;
 }
 async function pickFolder() {
   if (!FOLDER.supported) { toast('Choosing a folder needs Chrome or Edge. Files will go to Downloads.', 5000); return; }
@@ -1611,6 +1615,35 @@ async function writeToFolder(blob, name) {
     return false;
   }
 }
+// Delete booth files older than 24 h from the save folder (and its dated subfolders).
+const CLEAN_EXT = /\.(jpe?g|png|gif|webm|mp4|mov)$/i, DAY_DIR = /^\d{4}-\d{2}-\d{2}$/;
+async function cleanFolder(now = Date.now(), dir = FOLDER.handle, maxAge = 24 * 3600e3) {
+  if (!dir) return 0;
+  let n = 0;
+  const sweep = async (d, isDay) => {
+    const gone = [];
+    let left = 0;
+    for await (const [name, h] of d.entries()) {
+      if (h.kind === 'file') {
+        if (!CLEAN_EXT.test(name)) { left++; continue; }
+        try { const f = await h.getFile(); if (now - f.lastModified > maxAge) gone.push(name); else left++; } catch (e) { left++; }
+      } else if (!isDay && DAY_DIR.test(name)) {
+        const sub = await sweep(h, true);
+        if (sub === 0) { try { await d.removeEntry(name); } catch (e) {} } else left++;
+      } else left++;
+    }
+    for (const name of gone) { try { await d.removeEntry(name); n++; } catch (e) { left++; } }
+    return left;
+  };
+  try { await sweep(dir, false); } catch (e) { return n; }
+  return n;
+}
+async function autoClean() {
+  if (!settings.folderCleanup || !FOLDER.handle || !FOLDER.ok) return;
+  const n = await cleanFolder();
+  if (n) console.info(`[photobooth] Deleted ${n} saved file${n === 1 ? '' : 's'} older than 24 hours.`);
+}
+setInterval(autoClean, 3600e3);
 // Save a file: chosen folder if available, otherwise Downloads.
 async function saveOut(blob, name) {
   if (await writeToFolder(blob, name)) return 'folder';
@@ -2998,6 +3031,7 @@ async function uploadBlob(blob, ext, kind, onProgress) {
     if (!settings.cloudName.trim() || !settings.cloudPreset.trim()) throw new Error('QR sharing isn’t set up yet.');
     url = `https://api.cloudinary.com/v1_1/${encodeURIComponent(settings.cloudName.trim())}/auto/upload`; field = 'file'; path = 'secure_url';
     extra.upload_preset = settings.cloudPreset.trim();
+    extra.tags = 'photobooth';
   }
   const fd = new FormData(); fd.append(field, blob, name);
   Object.keys(extra).forEach((k) => fd.append(k, extra[k]));
@@ -3114,12 +3148,12 @@ async function showQr() {
     const t = document.createElement('div'); t.className = 'qr-text';
     const what = kind === 'video' ? motionLabel() : 'photo', isVid = kind === 'video' && !isGif();
     t.innerHTML = settings.qrMode === 'download'
-      ? `<strong>Point your phone camera here</strong>Tap the link that pops up and your ${what} downloads to your phone.<span class="url"></span>`
+      ? `<strong>Point your phone camera here</strong>Tap the link that pops up and your ${what} downloads to your phone.${expNote()}<span class="url"></span>`
       : `<strong>Scan to save to your gallery</strong><ol class="steps">
            <li>Point your phone camera here and tap the link.</li>
            <li>${isVid ? 'Tap <b>Share</b> (iPhone) or <b>⋮</b> (Android).' : `<b>Press and hold</b> the ${what}.`}</li>
            <li>${isVid ? 'Choose <b>Save Video</b> / <b>Download</b>.' : 'Tap <b>Save to Photos</b> (iPhone) or <b>Download image</b> (Android).'}</li>
-         </ol>`;
+         </ol>${expNote()}`;
     const u = t.querySelector('.url'); if (u) u.textContent = url;
     c.title = url;
     area.appendChild(t);
@@ -3135,14 +3169,16 @@ async function showQr() {
   }
 }
 
+const expNote = () => (settings.cloudExpiry && settings.uploadService === 'cloudinary' ? '<span class="qr-exp">Link works for 24 hours — save it today.</span>' : '');
+
 async function showTwoQr() {
   const area = $('#qrArea'), kinds = qrKinds(), token = ++S.qrToken, vid = !isGif();
   area.hidden = false; area.classList.add('two');
   area.innerHTML = `<div class="qr-pair">${kinds.map((k) => `<figure class="qr-cell" data-k="${k}"><div class="qr-slot"><div class="spin"></div></div><figcaption><strong>${qrLabel(k)}</strong><span class="qr-cap">${k === 'video' ? 'Getting ready…' : 'Getting ready…'}</span></figcaption></figure>`).join('')}</div>`;
   const t = document.createElement('div'); t.className = 'qr-text';
   t.innerHTML = settings.qrMode === 'download'
-    ? `<strong>Scan, then tap the link.</strong>It downloads to your phone.`
-    : `<strong>Scan, then tap the link.</strong>Press and hold the picture${vid ? ' (video: tap <b>Share</b>)' : ''} › <b>Save to Photos</b> (iPhone) or <b>Download image</b> (Android).`;
+    ? `<strong>Scan, then tap the link.</strong>It downloads to your phone.${expNote()}`
+    : `<strong>Scan, then tap the link.</strong>Press and hold the picture${vid ? ' (video: tap <b>Share</b>)' : ''} › <b>Save to Photos</b> (iPhone) or <b>Download image</b> (Android).${expNote()}`;
   area.appendChild(t);
   const fill = async (k) => {
     const slot = area.querySelector(`[data-k="${k}"] .qr-slot`);
@@ -3238,6 +3274,7 @@ function onSettingChange(e) {
   if (k === 'cameraId') S.autoTried = !!v;
   if (k === 'resolution') { settings.resolutionChosen = true; saveSettings(); }
   if (k === 'qrPrint') { settings.qrPrintChosen = true; saveSettings(); }
+  if (k === 'folderCleanup' && v) autoClean();
   if (k === 'facing') { settings.cameraId = ''; S.autoTried = true; saveSettings(); }
   if (el.dataset.restart && e.type === 'change') startCamera().then(paintCameraUI);
   if (el.type === 'color') { $$(`input[type=radio][data-setting="${k}"]`).forEach((r) => (r.checked = r.value === v)); }
@@ -3652,6 +3689,7 @@ const rpDrop = $('#rpDrop');
 ['dragleave', 'drop'].forEach((t) => rpDrop.addEventListener(t, () => rpDrop.classList.remove('over')));
 rpDrop.addEventListener('drop', (e) => { e.preventDefault(); rpAdd(Array.from(e.dataTransfer.files || [])); });
 window.__boothReprint = { RP, rpSheets, rpAdd };
+window.__boothClean = cleanFolder;
 
 dd.addEventListener('click', (e) => { if (e.target === dd) dd.close(); });
 

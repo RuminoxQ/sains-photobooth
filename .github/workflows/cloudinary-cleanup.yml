@@ -1,0 +1,32 @@
+name: Delete photobooth photos after 24 hours
+
+on:
+  schedule:
+    - cron: '7 * * * *'   # every hour
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Only list what would be deleted'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  cleanup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - name: Delete Cloudinary uploads older than 24 hours
+        run: node scripts/cloudinary-cleanup.mjs
+        env:
+          CLOUDINARY_CLOUD_NAME: ${{ secrets.CLOUDINARY_CLOUD_NAME }}
+          CLOUDINARY_API_KEY: ${{ secrets.CLOUDINARY_API_KEY }}
+          CLOUDINARY_API_SECRET: ${{ secrets.CLOUDINARY_API_SECRET }}
+          MAX_AGE_HOURS: 24
+          DRY_RUN: ${{ inputs.dry_run }}
