@@ -1693,6 +1693,7 @@ function camScore(label) {
 }
 // Phones and tablets: front (selfie) or back (main) camera.
 const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const facingOfLabel = (l) => (/\bback\b|rear|environment|world facing|facing back/i.test(l || '') ? 'back' : /front|user facing|selfie|facing front/i.test(l || '') ? 'front' : '');
 const hasFacingCams = () => S.cameras.some((c) => facingOfLabel(c.label));
 function liveFacing() {
@@ -1814,6 +1815,7 @@ async function openBestCamera({ preferId } = {}) {
   await refreshCameraList();
   paintCameraUI();
   requestWakeLock();
+  setTimeout(() => perfWatch(), 2500);
   // First run: names are only visible after permission, so the browser may have handed us the built-in camera.
   app.classList.toggle('mirror', mirrorPreviewOn());
   if (!settings.cameraId && !S.autoTried && (IS_MOBILE && hasFacingCams())) {
@@ -2014,11 +2016,41 @@ function makeThumb(c) {
   t.getContext('2d').drawImage(c, 0, 0, w, h); return t.toDataURL('image/jpeg', 0.85);
 }
 // Fast mode for slower devices (Android screens, tablets, older laptops).
-const SLOW_DEVICE = /Android/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+// iPad/iPhone Safari: 4K camera frames + canvas recording are very heavy there, so Auto uses Fast mode.
+var SLOW_DEVICE = IS_IOS || /Android/i.test(navigator.userAgent) || (navigator.hardwareConcurrency || 8) <= 4 || (navigator.deviceMemory && navigator.deviceMemory <= 4);
+var SLOW_WHY = IS_IOS ? 'ios' : SLOW_DEVICE ? 'spec' : '';
 const lite = () => settings.perf === 'fast' || (settings.perf !== 'quality' && SLOW_DEVICE);
 function paintPerf() {
   document.documentElement.classList.toggle('lite', lite());
-  const el = $('#perfStatus'); if (el) el.textContent = settings.perf === 'auto' ? (SLOW_DEVICE ? 'This device looks slower, so Fast mode is on.' : 'This device is fast enough for full quality.') : '';
+  const msg = SLOW_WHY === 'ios' ? 'iPad / iPhone detected, so Fast mode is on. On a newer iPad Pro you can try Best quality.'
+    : SLOW_WHY === 'measured' ? 'The screen was stuttering, so Fast mode was switched on.'
+    : SLOW_DEVICE ? 'This device looks slower, so Fast mode is on.' : 'This device is fast enough for full quality.';
+  const el = $('#perfStatus'); if (el) el.textContent = settings.perf === 'auto' ? msg : '';
+}
+// Safety net for any device: if the screen stutters in Auto mode, drop to Fast mode for the rest of the visit.
+var perfWatching = false;
+function perfWatch(ms = 3500) {
+  if (perfWatching || SLOW_DEVICE || settings.perf !== 'auto' || document.visibilityState !== 'visible') return;
+  perfWatching = true;
+  let t0 = 0, last = 0, frames = 0, slow = 0;
+  const step = (now) => {
+    if (!t0) { t0 = last = now; return requestAnimationFrame(step); }
+    const dt = now - last; last = now;
+    if (dt > 500) { perfWatching = false; window.__perfLast = { aborted: Math.round(dt) }; return; } // tab was hidden or paused: don't judge
+    frames++; if (dt > 42) slow++;
+    if (now - t0 < ms) return requestAnimationFrame(step);
+    perfWatching = false; window.__perfLast = { frames, slow, ms: Math.round(now - t0) };
+    if (frames >= 20 && slow / frames > 0.25) goFast();
+  };
+  requestAnimationFrame(step);
+}
+function goFast() {
+  if (SLOW_DEVICE) return;
+  SLOW_DEVICE = true; SLOW_WHY = 'measured'; paintPerf();
+  const t = S.stream && S.stream.getVideoTracks()[0];
+  try { const cur = t && t.getSettings(); if (cur && (cur.width || 0) > 1920) t.applyConstraints({ width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } }).catch(() => {}); } catch (e) {}
+  if (typeof invalidateOutputs === 'function') invalidateOutputs();
+  console.info('[photobooth] Screen was stuttering — switched to Fast mode.');
 }
 function totalShots(lk = S.layout) {
   const n = LAYOUTS[lk].count, m = Number(settings.shotCount) || 0;
@@ -2064,7 +2096,7 @@ function doFlash() { const f = $('#flash'); f.classList.remove('go'); void f.off
 async function runShots(indices, mode) {
   if (!S.stream) { const ok = await startCamera(); if (!ok) return; }
   const token = ++S.runToken; S.runMode = mode;
-  setScreen('shoot'); layoutGuide(); setRec(false);
+  setScreen('shoot'); layoutGuide(); setRec(false); perfWatch(3000);
   paintPill(indices[0]); paintFilmstrip(indices[0]);
   const tag = $('#guideTag'); tag.classList.toggle('show', mode === 'session');
   await wait(500);
@@ -3690,6 +3722,7 @@ const rpDrop = $('#rpDrop');
 rpDrop.addEventListener('drop', (e) => { e.preventDefault(); rpAdd(Array.from(e.dataTransfer.files || [])); });
 window.__boothReprint = { RP, rpSheets, rpAdd };
 window.__boothClean = cleanFolder;
+window.__boothPerf = () => ({ slow: SLOW_DEVICE, why: SLOW_WHY });
 
 dd.addEventListener('click', (e) => { if (e.target === dd) dd.close(); });
 
