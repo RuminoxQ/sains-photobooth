@@ -1193,7 +1193,7 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
       </div>
       <div class="field" id="inkjetAlign"><span class="fl">Line up the print</span>
         <div>
-        <p class="help" style="margin-top:0">Print the test page, then for each edge pick the first line that is fully visible. The booth then centres every print and keeps the white edge as thin as it can.</p>
+        <p class="help" style="margin-top:0">Print the test page, then for each edge pick the first line that is fully visible. The booth then fits every print into exactly the part your printer can reach, with an even white edge of about 1 mm.</p>
         <div class="cut-grid">
           <label>Left<select data-setting="printCutL"><option value="0">0 mm</option><option value="0.5">0.5 mm</option><option value="1">1 mm</option><option value="1.5">1.5 mm</option><option value="2">2 mm</option><option value="2.5">2.5 mm</option><option value="3">3 mm</option><option value="3.5">3.5 mm</option><option value="4">4 mm</option><option value="4.5">4.5 mm</option><option value="5">5 mm</option><option value="5.5">5.5 mm</option><option value="6">6 mm</option><option value="6.5">6.5 mm</option><option value="7">7 mm</option><option value="7.5">7.5 mm</option><option value="8">8 mm</option><option value="8.5">8.5 mm</option><option value="9">9 mm</option><option value="9.5">9.5 mm</option><option value="10">10 mm</option></select></label>
           <label>Right<select data-setting="printCutR"><option value="0">0 mm</option><option value="0.5">0.5 mm</option><option value="1">1 mm</option><option value="1.5">1.5 mm</option><option value="2">2 mm</option><option value="2.5">2.5 mm</option><option value="3">3 mm</option><option value="3.5">3.5 mm</option><option value="4">4 mm</option><option value="4.5">4.5 mm</option><option value="5">5 mm</option><option value="5.5">5.5 mm</option><option value="6">6 mm</option><option value="6.5">6.5 mm</option><option value="7">7 mm</option><option value="7.5">7.5 mm</option><option value="8">8 mm</option><option value="8.5">8.5 mm</option><option value="9">9 mm</option><option value="9.5">9.5 mm</option><option value="10">10 mm</option></select></label>
@@ -3157,8 +3157,10 @@ function onPaper(canvas) {
     const f = printFit(), W = wi * 300, H = hi * 300;
     const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
     x.fillStyle = '#fff'; x.fillRect(0, 0, W, H); x.imageSmoothingQuality = 'high';
-    const k = Math.min((W - 2 * mm(f.inset)) / canvas.width, (H - 2 * mm(f.inset)) / canvas.height), w = canvas.width * k, h = canvas.height * k;
-    x.drawImage(canvas, (W - w) / 2 + mm(f.dx), (H - h) / 2 + mm(f.dy), w, h);
+    // fit the picture into the part of the paper the printer really prints, centred in it
+    const x0 = mm(f.L), y0 = mm(f.T), aw = W - x0 - mm(f.R), ah = H - y0 - mm(f.B);
+    const k = Math.min(aw / canvas.width, ah / canvas.height), w = canvas.width * k, h = canvas.height * k;
+    x.drawImage(canvas, x0 + (aw - w) / 2, y0 + (ah - h) / 2, w, h);
     return { ...plain, canvas: c };
   }
   const W = land ? mm(148) : mm(100), H = land ? mm(100) : mm(148), ends = mm(6), sides = mm(3);
@@ -3173,8 +3175,9 @@ function onPaper(canvas) {
 // How much the printer cuts on each edge (mm, from the test page) → shift and white edge needed.
 function printFit() {
   const n = (v) => Math.max(0, Number(v) || 0), L = n(settings.printCutL), R = n(settings.printCutR), T = n(settings.printCutT), B = n(settings.printCutB);
-  if (!(L || R || T || B)) return { dx: 0, dy: 0, inset: 6 }; // not measured yet: wide enough for most inkjets
-  return { dx: (L - R) / 2, dy: (T - B) / 2, inset: Math.max(2, Math.max((L + R) / 2, (T + B) / 2) + 1.5) };
+  if (!(L || R || T || B)) return { L: 5.5, R: 5.5, T: 5.5, B: 5.5 }; // not measured yet: wide enough for most inkjets
+  const gap = 1; // thin white edge kept inside what the printer can reach
+  return { L: L + gap, R: R + gap, T: T + gap, B: B + gap };
 }
 function testSheet() {
   const W = 1200, H = 1800, px = 300 / 25.4, c = document.createElement('canvas'); c.width = W; c.height = H;
