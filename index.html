@@ -1314,7 +1314,7 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
         <legend>Event frame</legend>
         <div class="dfield">
           <label for="d-ev">Built-in frame</label>
-          <select id="d-ev" data-setting="eventFrame"><option value="evergreen">Christmas — Evergreen &amp; Gold</option><option value="candy">Christmas — Candy Cane Cheer</option><option value="maksak">MAKSAK Pickleball Fiesta</option><option value="off">Off — use my own design</option></select>
+          <select id="d-ev" data-setting="eventFrame"><option value="off">Off — use my own design</option><option value="evergreen">Christmas — Evergreen &amp; Gold</option><option value="candy">Christmas — Candy Cane Cheer</option><option value="maksak">MAKSAK Pickleball Fiesta</option></select>
           <p class="help">Built-in frames for all five layouts. While one is on, it replaces your own background and overlay, and the booth’s title and logo are hidden because the frame has its own title. QR codes still print.</p>
         </div>
       </fieldset>
@@ -1494,7 +1494,7 @@ const KEY = 'photobooth.settings.v1';
 const DEFAULTS = {
   theme: 'auto', title: 'Photobooth', subtitle: '', paper: '#f7f0e5', layout: 'strip',
   cameraId: '', facing: 'front', resolution: '4k', enhance: 'natural', denoise: 'normal', mirrorPreview: true, mirrorPhotos: true,
-  countdown: 3, pause: 2, prepStep: true, guestZoom: true, prepTimeout: 90, shotCount: 5, perf: 'auto', printPaper: 'selphy', eventFrame: 'evergreen', guestDesigns: true, keepAwake: true, sound: true, liveEnabled: false, gifEnd: 'loop', motionFormat: 'gif', gifSize: 'full', qrMode: 'gallery',
+  countdown: 3, pause: 2, prepStep: true, guestZoom: true, prepTimeout: 90, shotCount: 5, perf: 'auto', printPaper: 'selphy', eventFrame: 'off', evOffDefault: true, guestDesigns: true, keepAwake: true, sound: true, liveEnabled: false, gifEnd: 'loop', motionFormat: 'gif', gifSize: 'full', qrMode: 'gallery',
   printEnabled: true, twoUp: true, qrEnabled: true, qrPrint: 'both', printQrLink: 'video',
   uploadService: 'cloudinary', cloudName: 'whgs8x00', cloudPreset: 'photobooth', imgbbKey: '', customUrl: '', customField: 'file', customPath: 'url',
   downloadEnabled: true, autoSave: false, saveOriginals: false, dayFolders: true, cloudExpiry: true, folderCleanup: false, autoReset: 60, hideSettings: false,
@@ -1516,7 +1516,9 @@ function loadSettings() {
   }
   if (!['off', 'left', 'right', 'both'].includes(s.qrPrint)) s.qrPrint = 'both';
   if (!saved.resolutionChosen && s.resolution === '1080') s.resolution = '4k'; // 1080p was the old default, not a choice
-  if (saved.eventFrame === true || saved.eventFrame === undefined) s.eventFrame = 'evergreen'; // the MAKSAK frame was replaced by the Christmas ones
+  // Default is now "Off — use my own design". Devices still on the old default (Christmas Evergreen) switch once;
+  // a frame picked on purpose (Candy Cane, MAKSAK) is kept.
+  if (!saved.evOffDefault && (saved.eventFrame === true || saved.eventFrame === undefined || saved.eventFrame === 'evergreen')) s.eventFrame = 'off';
   if (saved.eventFrame === false) s.eventFrame = 'off';
   if (saved.shotCount === undefined && saved.extraShots) s.shotCount = saved.extraShots === 'five' ? 5 : 0; // older 'Photos to choose from' setting
   if (!['video', 'photo'].includes(s.printQrLink)) s.printQrLink = 'video';
