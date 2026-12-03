@@ -1191,6 +1191,10 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
         </div>
         <p class="help"><b>Safe white edge</b> shrinks the picture a little so the printer can’t cut any of it off. Use the normal print window: paper <b>4 in x 6 in</b>, margins <b>None</b>. <b>Borderless</b> prints edge to edge: click <b>Print using system dialogue…</b> and choose <b>4 x 6 in (Borderless)</b>.</p>
       </div>
+      <div class="field" id="inkjetBleed"><label for="s-bleed">Borderless trim</label>
+        <select id="s-bleed" data-setting="printBleed"><option value="0">0 mm</option><option value="0.5">0.5 mm</option><option value="1">1 mm</option><option value="1.5">1.5 mm</option><option value="2">2 mm</option><option value="2.5">2.5 mm</option><option value="3">3 mm</option><option value="3.5">3.5 mm</option><option value="4">4 mm</option><option value="4.5">4.5 mm</option><option value="5">5 mm</option><option value="5.5">5.5 mm</option><option value="6">6 mm</option><option value="6.5">6.5 mm</option><option value="7">7 mm</option><option value="7.5">7.5 mm</option><option value="8">8 mm</option></select>
+        <p class="help">Borderless printing enlarges the picture so it runs off the paper, and a few mm get trimmed from every edge (about 5 mm on the Epson L8050). The booth keeps your whole frame inside that and fills the trimmed strip with the frame’s own edge. If part of the frame is still cut off, raise this; if the frame looks too small, lower it.</p>
+      </div>
       <div class="field" id="inkjetAlign"><span class="fl">Line up the print</span>
         <div>
         <p class="help" style="margin-top:0">Print the test page, then for each edge pick the first line that is fully visible. The booth then fits every print into exactly the part your printer can reach, with an even white edge of about 1 mm.</p>
@@ -1516,7 +1520,7 @@ const KEY = 'photobooth.settings.v1';
 const DEFAULTS = {
   theme: 'auto', title: 'Photobooth', subtitle: '', paper: '#f7f0e5', layout: 'strip',
   cameraId: '', facing: 'front', resolution: '4k', enhance: 'natural', denoise: 'normal', mirrorPreview: true, mirrorPhotos: true,
-  countdown: 3, pause: 2, prepStep: true, guestZoom: true, prepTimeout: 90, shotCount: 5, perf: 'auto', printPaper: 'selphy', printEdge: 'safe', printCutL: 0, printCutR: 0, printCutT: 0, printCutB: 0, eventFrame: 'off', evOffDefault: true, guestDesigns: true, keepAwake: true, sound: true, liveEnabled: false, gifEnd: 'loop', motionFormat: 'gif', gifSize: 'full', qrMode: 'gallery',
+  countdown: 3, pause: 2, prepStep: true, guestZoom: true, prepTimeout: 90, shotCount: 5, perf: 'auto', printPaper: 'selphy', printEdge: 'safe', printBleed: 5, printCutL: 0, printCutR: 0, printCutT: 0, printCutB: 0, eventFrame: 'off', evOffDefault: true, guestDesigns: true, keepAwake: true, sound: true, liveEnabled: false, gifEnd: 'loop', motionFormat: 'gif', gifSize: 'full', qrMode: 'gallery',
   printEnabled: true, twoUp: true, qrEnabled: true, qrPrint: 'both', printQrLink: 'video',
   uploadService: 'cloudinary', cloudName: 'whgs8x00', cloudPreset: 'photobooth', imgbbKey: '', customUrl: '', customField: 'file', customPath: 'url',
   downloadEnabled: true, autoSave: false, saveOriginals: false, dayFolders: true, cloudExpiry: true, folderCleanup: false, autoReset: 60, hideSettings: false,
@@ -3151,7 +3155,7 @@ function onPaper(canvas) {
   const mm = (v) => Math.round(v / 25.4 * 300);
   if (settings.printPaper !== 'selphy') {
     const [wi, hi] = land ? [6, 4] : [4, 6], plain = { canvas, css: `${wi}in ${hi}in`, w: `${wi}in`, h: `${hi}in` };
-    if (settings.printEdge === 'borderless') return plain;
+    if (settings.printEdge === 'borderless') return { ...plain, canvas: withBleed(canvas, wi, hi, Math.max(0, Number(settings.printBleed) || 0)) };
     // Inkjets can't print right to the edge and 10×15 cm paper is a touch smaller than 4×6″, so the picture is
     // shrunk into a safe area and moved to undo what the printer cuts (measured with the test page).
     const f = printFit(), W = wi * 300, H = hi * 300;
@@ -3171,6 +3175,29 @@ function onPaper(canvas) {
   x.drawImage(canvas, (W - w) / 2, (H - h) / 2, w, h);
   const [pw, ph] = land ? ['148mm', '100mm'] : ['100mm', '148mm'];
   return { canvas: c, css: `${pw} ${ph}`, w: pw, h: ph };
+}
+// Borderless printers enlarge the page so it spills past the paper edge (Epson trims ~4–5 mm a side).
+// Shrink the picture into a safe zone and fill the spill area with the picture's own edge colour,
+// so the trimmed part is just more frame colour and the whole design stays on the paper.
+function withBleed(src, wi, hi, bleedMm) {
+  if (!bleedMm) return src;
+  const W = wi * 300, H = hi * 300, b = Math.round(bleedMm / 25.4 * 300);
+  const k = Math.min((W - 2 * b) / src.width, (H - 2 * b) / src.height), w = Math.round(src.width * k), h = Math.round(src.height * k);
+  const ox = Math.round((W - w) / 2), oy = Math.round((H - h) / 2);
+  const c = document.createElement('canvas'); c.width = W; c.height = H; const x = c.getContext('2d');
+  x.imageSmoothingQuality = 'high';
+  x.drawImage(src, ox, oy, w, h);
+  const L = ox, R = W - ox - w, T = oy, B = H - oy - h; // band sizes on the page
+  // stretch the picture's outer edge into each band (softened, so small specks don't turn into streaks)
+  const sw = src.width, sh = src.height, e = 4;
+  const soft = (sX, sY, sW, sH, tw, th) => { const t = document.createElement('canvas'); t.width = tw; t.height = th; const tx = t.getContext('2d'); tx.imageSmoothingQuality = 'high'; tx.drawImage(src, sX, sY, sW, sH, 0, 0, tw, th); return t; };
+  const put = (img, dX, dY, dW, dH) => { if (dW > 0 && dH > 0) x.drawImage(img, 0, 0, img.width, img.height, dX, dY, dW, dH); };
+  const n = (len) => Math.max(2, Math.round(len / 30));
+  put(soft(0, 0, e, sh, 1, n(sh)), 0, oy, L, h); put(soft(sw - e, 0, e, sh, 1, n(sh)), ox + w, oy, R, h);
+  put(soft(0, 0, sw, e, n(sw), 1), ox, 0, w, T); put(soft(0, sh - e, sw, e, n(sw), 1), ox, oy + h, w, B);
+  put(soft(0, 0, e, e, 1, 1), 0, 0, L, T); put(soft(sw - e, 0, e, e, 1, 1), ox + w, 0, R, T);
+  put(soft(0, sh - e, e, e, 1, 1), 0, oy + h, L, B); put(soft(sw - e, sh - e, e, e, 1, 1), ox + w, oy + h, R, B);
+  return c;
 }
 // How much the printer cuts on each edge (mm, from the test page) → shift and white edge needed.
 function printFit() {
@@ -3489,7 +3516,8 @@ function fillSettings() {
   if (!LIVE_SUPPORTED) { live.checked = false; live.disabled = true; $('#liveHelp').textContent = 'This browser can’t record video. Use a recent Chrome, Edge, Firefox or Safari.'; }
 }
 function paintConditional() {
-  ['#inkjetBox', '#inkjetAlign'].forEach((q) => { const el = $(q); if (el) el.hidden = settings.printPaper === 'selphy'; });
+  ['#inkjetBox', '#inkjetAlign', '#inkjetBleed'].forEach((q) => { const el = $(q); if (el) el.hidden = settings.printPaper === 'selphy'; });
+  const bl = settings.printEdge === 'borderless'; if ($('#inkjetAlign')) $('#inkjetAlign').hidden ||= bl; if ($('#inkjetBleed')) $('#inkjetBleed').hidden ||= !bl;
   $$('[data-show]', dlg).forEach((f) => { f.hidden = f.dataset.show !== settings.uploadService; });
   const note = $('#qrSetupNote');
   note.textContent = !settings.qrEnabled ? '' : uploadReady() ? '✓ Ready — guests will see the QR option.' : 'Not set up yet: fill in the upload service below. Until then the QR option is hidden from guests.';
@@ -3525,7 +3553,7 @@ function onSettingChange(e) {
   if (el.dataset.type === 'number') v = Number(v);
   settings[k] = v; saveSettings();
   if (k === 'shotCount') paintShotsSummary();
-  if (/^(uploadService|qrEnabled|cloudName|cloudPreset|imgbbKey|customUrl|printPaper)$/.test(k)) paintConditional();
+  if (/^(uploadService|qrEnabled|cloudName|cloudPreset|imgbbKey|customUrl|printPaper|printEdge)$/.test(k)) paintConditional();
   if (k === 'cameraId') S.autoTried = !!v;
   if (k === 'resolution') { settings.resolutionChosen = true; saveSettings(); }
   if (k === 'qrPrint') { settings.qrPrintChosen = true; saveSettings(); }
