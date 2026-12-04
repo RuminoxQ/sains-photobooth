@@ -1586,6 +1586,14 @@ const BODY = '"DM Sans",Arial,sans-serif';
 
 /* ---------- video clip support ---------- */
 const HOLD_MS = 2000, GIF_FPS = 10, GIF_MAX = 900; // GIF_MAX applies to the "smaller file" size
+const GIF_LIMIT = window.__gifLimitTest || 9.5 * 1048576; // stay under Cloudinary's 10 MB image limit
+var scaleCanvas = null;
+function scaleImageData(img, w, h) {
+  const a = document.createElement('canvas'); a.width = img.width; a.height = img.height; a.getContext('2d').putImageData(img, 0, 0);
+  if (!scaleCanvas) scaleCanvas = document.createElement('canvas');
+  scaleCanvas.width = w; scaleCanvas.height = h; const x = scaleCanvas.getContext('2d', { willReadFrequently: true });
+  x.imageSmoothingQuality = 'high'; x.drawImage(a, 0, 0, w, h); return x.getImageData(0, 0, w, h);
+}
 // The moving part is the countdown itself: filming starts at "3…" (or 5, 10) and stops at the shutter.
 const clipMs = () => Math.max(1, Math.min(10, Number(settings.countdown) || 3)) * 1000;
 const isGif = () => settings.motionFormat !== 'mp4';
@@ -2829,7 +2837,20 @@ async function renderLive() {
   if (!frames.length) return null;
   gctx.setTransform(1, 0, 0, 1, 0, 0); gctx.drawImage(bg, 0, 0, gw, gh);
   const hold = gctx.getImageData(0, 0, gw, gh);
-  const blob = await encodeGif(frames, hold, gw, gh, fps);
+  let blob = await encodeGif(frames, hold, gw, gh, fps);
+  // Keep the GIF under the upload limit (Cloudinary's free plan refuses images over 10 MB) and light enough
+  // for phones: if it's too big, shrink the frames and encode again.
+  let fr = frames, w = gw, h = gh;
+  for (let tries = 0; blob.size > GIF_LIMIT && tries < 4; tries++) {
+    const r = Math.min(0.92, Math.sqrt((GIF_LIMIT * 0.85) / blob.size));
+    const nw = Math.max(240, Math.round(w * r)), nh = Math.max(160, Math.round(h * r));
+    fr = await Promise.all(fr.map((f) => scaleImageData(f, nw, nh)));
+    const hc = document.createElement('canvas'); hc.width = nw; hc.height = nh; const hx = hc.getContext('2d', { willReadFrequently: true });
+    hx.imageSmoothingQuality = 'high'; hx.drawImage(bg, 0, 0, nw, nh);
+    console.info(`[photobooth] GIF was ${(blob.size / 1048576).toFixed(1)} MB — re-making it at ${nw}×${nh}.`);
+    blob = await encodeGif(fr, hx.getImageData(0, 0, nw, nh), nw, nh, fps);
+    w = nw; h = nh;
+  }
   return { blob, type: 'image/gif', url: URL.createObjectURL(blob) };
 }
 // Shared palette + "only changed pixels" frames keep the GIF small and flicker-free.
