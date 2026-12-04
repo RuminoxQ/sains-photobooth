@@ -55,12 +55,12 @@ if (kept) {
 } else console.log('No photobooth files left in Cloudinary.');
 // Files uploaded before tagging was added (30 Nov 2026) have no tag, so they are never touched. Count them for info.
 try {
-  let untagged = 0, cur = '';
+  let untagged = 0, cur = ''; const byDay = {};
   do {
     const q = new URLSearchParams({ max_results: '500', type: 'upload', tags: 'true' }); if (cur) q.set('next_cursor', cur);
     const j = await call('GET', `/resources/image?${q}`);
-    for (const a of j.resources || []) if (!(a.tags || []).includes(tag)) untagged++;
+    for (const a of j.resources || []) if (!(a.tags || []).includes(tag)) { untagged++; const d = new Date(Date.parse(a.created_at) + 8 * 3600e3).toISOString().slice(0, 10); byDay[d] = (byDay[d] || 0) + 1; }
     cur = j.next_cursor || '';
   } while (cur);
-  if (untagged) console.log(`${untagged} other image${untagged === 1 ? '' : 's'} in the account without the "${tag}" tag (e.g. uploaded before auto-delete was set up) — left alone.`);
+  if (untagged) console.log(`${untagged} other image${untagged === 1 ? '' : 's'} in the account without the "${tag}" tag (e.g. uploaded before auto-delete was set up) — left alone. By day (UTC+8): ${Object.entries(byDay).sort().map(([d, n]) => d + ': ' + n).join(', ')}`);
 } catch (e) { console.log('Could not count untagged images:', e.message); }
