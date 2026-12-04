@@ -1772,9 +1772,9 @@ function shutterSound() {
 // Higher score = preferred. External cameras beat the computer's own; IR / depth sensors are never used.
 const RX_IGNORE = /\b(ir|infrared)\b|windows hello|depth|desk view/i;
 const RX_VIRTUAL = /obs virtual|virtual cam|snap camera|manycam|xsplit|nvidia broadcast|mmhmm|camtwist|e2esoft|splitcam|youcam|chromacam|vcam/i;
-const RX_BUILTIN = /integrated|built-?in|facetime|macbook|imac|internal|front camera|back camera|rear camera|^front|^back|user facing|world facing|truevision|easycamera|wide vision|usb2\.0 hd uvc|^hd webcam|^hd camera|hp hd camera|^webcam$|^camera$/i;
+const RX_BUILTIN = /facing (front|back)\b|integrated|built-?in|facetime|macbook|imac|internal|front camera|back camera|rear camera|^front|^back|user facing|world facing|truevision|easycamera|wide vision|usb2\.0 hd uvc|^hd webcam|^hd camera|hp hd camera|^webcam$|^camera$/i;
 const RX_PHONE = /camo\b|droidcam|iriun|epoccam|iphone|ipad|android|continuity|galaxy|pixel/i;
-const RX_EXTERNAL = /logitech|logi\b|razer|elgato|cam link|facecam|obsbot|insta360|anker|avermedia|canon|\beos\b|nikon|sony|fujifilm|lumix|panasonic|gopro|blackmagic|magewell|capture|hdmi|usb video|uvc|webcam|brio|streamcam|kiyo|emeet|jabra|lifecam|nexigo|papalook|ausdom/i;
+const RX_EXTERNAL = /facing external|external|logitech|logi\b|razer|elgato|cam link|facecam|obsbot|insta360|anker|avermedia|canon|\beos\b|nikon|sony|fujifilm|lumix|panasonic|gopro|blackmagic|magewell|capture|hdmi|usb video|uvc|webcam|brio|streamcam|kiyo|emeet|jabra|lifecam|nexigo|papalook|ausdom/i;
 function camScore(label) {
   const l = label || '';
   if (RX_IGNORE.test(l)) return -10;
@@ -1787,7 +1787,10 @@ function camScore(label) {
 // Phones and tablets: front (selfie) or back (main) camera.
 const IS_MOBILE = /Android|iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 const IS_IOS = /iPhone|iPad|iPod/i.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
-const facingOfLabel = (l) => (/\bback\b|rear|environment|world facing|facing back/i.test(l || '') ? 'back' : /front|user facing|selfie|facing front/i.test(l || '') ? 'front' : '');
+const facingOfLabel = (l) => (/facing external|external/i.test(l || '') ? '' : /\bback\b|rear|environment|world facing|facing back/i.test(l || '') ? 'back' : /front|user facing|selfie|facing front/i.test(l || '') ? 'front' : '');
+// A USB / plugged-in camera on a phone, tablet or Android display: no front/back name, not built in.
+const isExternalCam = (c) => c && c.score >= 2 && c.score !== 3 && !facingOfLabel(c.label);
+const hasExternalCam = () => S.cameras.some(isExternalCam);
 const hasFacingCams = () => S.cameras.some((c) => facingOfLabel(c.label));
 function liveFacing() {
   const t = S.stream && S.stream.getVideoTracks()[0]; if (!t) return '';
@@ -1798,6 +1801,7 @@ function liveFacing() {
 const mirrorPreviewOn = () => !!settings.mirrorPreview && liveFacing() !== 'back';
 const mirrorPhotosOn = () => !!settings.mirrorPhotos && liveFacing() !== 'back';
 function facingRank(c) {
+  if (isExternalCam(c)) return 20; // a plugged-in camera always wins in Auto
   const want = settings.facing === 'back' ? 'back' : 'front', f = facingOfLabel(c.label);
   let r = f === want ? 10 : f ? 0 : 5;
   if (/ultra|tele|macro|depth|wide angle|dual|triple/i.test(c.label)) r -= 3; // the plain main lens is the sharpest all-rounder
@@ -4244,7 +4248,7 @@ $('#btnDownloadVideo').addEventListener('click', downloadVideo);
 $('#btnCamRetry').addEventListener('click', () => { S.autoTried = false; startCamera(); });
 $('#btnCamera').addEventListener('click', async () => {
   const list = rankedCameras(); if (list.length < 2) return;
-  if ((IS_MOBILE || hasFacingCams()) && hasFacingCams() && !settings.cameraId) { // phones & tablets: flip between selfie and main camera
+  if ((IS_MOBILE || hasFacingCams()) && hasFacingCams() && !settings.cameraId && !hasExternalCam()) { // phones & tablets: flip between selfie and main camera
     settings.facing = liveFacing() === 'back' ? 'front' : 'back'; S.autoTried = true; saveSettings(); fillSettings();
     const ok = await startCamera();
     if (ok) toast(liveFacing() === 'back' ? 'Main (back) camera — photos aren’t mirrored.' : 'Selfie (front) camera.', 3000);
