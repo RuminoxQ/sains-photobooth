@@ -22,7 +22,7 @@ async function call(method, path) {
 }
 
 const cutoff = Date.now() - hours * 3600e3;
-let total = 0;
+let total = 0, kept = 0, newest = 0, oldestKept = Infinity;
 for (const rt of ['image', 'video', 'raw']) {
   const old = [];
   let cursor = '';
@@ -30,7 +30,11 @@ for (const rt of ['image', 'video', 'raw']) {
     const q = new URLSearchParams({ max_results: '500' });
     if (cursor) q.set('next_cursor', cursor);
     const j = await call('GET', `/resources/${rt}/tags/${encodeURIComponent(tag)}?${q}`);
-    for (const a of j.resources || []) if (a.type === 'upload' && Date.parse(a.created_at) < cutoff) old.push(a.public_id);
+    for (const a of j.resources || []) {
+      if (a.type !== 'upload') continue;
+      const t = Date.parse(a.created_at);
+      if (t < cutoff) old.push(a.public_id); else { kept++; newest = Math.max(newest, t); oldestKept = Math.min(oldestKept, t); }
+    }
     cursor = j.next_cursor || '';
   } while (cursor);
   if (!old.length) continue;
@@ -45,3 +49,18 @@ for (const rt of ['image', 'video', 'raw']) {
   }
 }
 console.log(dryRun ? 'Dry run finished.' : `Deleted ${total} file${total === 1 ? '' : 's'} older than ${hours} hours.`);
+if (kept) {
+  const h = (t) => ((Date.now() - t) / 3600e3).toFixed(1);
+  console.log(`${kept} photobooth file${kept === 1 ? '' : 's'} still under ${hours} h old (oldest ${h(oldestKept)} h, newest ${h(newest)} h) — deleted once they pass ${hours} h.`);
+} else console.log('No photobooth files left in Cloudinary.');
+// Files uploaded before tagging was added (30 Nov 2026) have no tag, so they are never touched. Count them for info.
+try {
+  let untagged = 0, cur = '';
+  do {
+    const q = new URLSearchParams({ max_results: '500', type: 'upload', tags: 'true' }); if (cur) q.set('next_cursor', cur);
+    const j = await call('GET', `/resources/image?${q}`);
+    for (const a of j.resources || []) if (!(a.tags || []).includes(tag)) untagged++;
+    cur = j.next_cursor || '';
+  } while (cur);
+  if (untagged) console.log(`${untagged} other image${untagged === 1 ? '' : 's'} in the account without the "${tag}" tag (e.g. uploaded before auto-delete was set up) — left alone.`);
+} catch (e) { console.log('Could not count untagged images:', e.message); }

@@ -2,7 +2,8 @@ name: Delete photobooth photos after 24 hours
 
 on:
   schedule:
-    - cron: '7 * * * *'   # every hour
+    # GitHub runs scheduled jobs on a best-effort basis and often skips some, so ask often
+    - cron: '7,37 * * * *'
   workflow_dispatch:
     inputs:
       dry_run:
@@ -18,10 +19,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
       - name: Delete Cloudinary uploads older than 24 hours
         run: node scripts/cloudinary-cleanup.mjs
         env:
