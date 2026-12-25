@@ -780,6 +780,20 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
 .cut-grid label{display:flex;flex-direction:column;gap:4px;font-size:13px;font-weight:700}
 .cut-grid select{min-width:0;width:100%}
 
+/* shooting: the photo area fills the screen, nothing outside it is shown */
+#app[data-screen=shoot]{background:#15110e;--dim:#15110e;--fg-rgb:255,255,255;--text:#f7f0e5}
+#app[data-screen=shoot] #video{inset:auto;left:var(--gx,0);top:var(--gy,0);width:var(--gw,100%);height:var(--gh,100%)}
+#app[data-screen=shoot] .guide,#app[data-screen=shoot] .guide::before,#app[data-screen=shoot] #freeze{border-radius:0;transition:opacity .2s}
+#app[data-screen=shoot] .guide::before,#app[data-screen=shoot] .guide i{display:none}
+#app[data-screen=shoot] .abort{background:rgba(21,17,14,.62);border-color:rgba(255,255,255,.28);color:#fff}
+#app[data-screen=shoot] .shot-pill{background:rgba(21,17,14,.82);color:#fff}
+#app[data-screen=shoot] .shot-pill .dots .now{background:#fff}
+#app[data-screen=shoot] .shot-pill .dots span:not(.now):not(.done){background:rgba(255,255,255,.35)}
+#app[data-screen=shoot] .filmstrip{bottom:18px}
+#app[data-screen=shoot] .film-slot{height:62px;background:rgba(21,17,14,.6);border-color:rgba(255,255,255,.45);color:#fff}
+#app[data-screen=shoot] .film-slot.now{border-color:var(--accent)}
+#app[data-screen=shoot]~.toast{bottom:auto;top:92px}
+
 /* ================= v2: calmer top bar, picture-led choices, clearer moments ================= */
 .stile .i,.stile .theme-ico{width:26px;height:26px}
 .icon-btn{position:relative}
@@ -1076,7 +1090,7 @@ dialog#pin.wrong{animation:shake .35s}
 
   <!-- 2. SHOOT -->
   <section class="screen" id="screen-shoot" aria-label="Taking photos" hidden>
-    <div class="guide" id="guide"><i></i><i></i><i></i><i></i><span class="guide-tag" id="guideTag">Everyone inside the frame is in the photo</span></div>
+    <div class="guide" id="guide"><i></i><i></i><i></i><i></i><span class="guide-tag" id="guideTag" hidden></span></div>
     <img id="freeze" alt="">
     <div class="nice" id="nice">Nice one!</div>
     <div class="next-up" id="nextUp" aria-live="polite"><strong>Change pose…</strong><span id="nextUpTxt"></span><i><b id="nextUpBar"></b></i></div>
@@ -2164,7 +2178,7 @@ async function openBestCamera({ preferId } = {}) {
   }
   await refreshCameraList();
   const explicit = settings.cameraId && S.cameras.some((c) => c.id === settings.cameraId) ? settings.cameraId : '';
-  if (settings.cameraId && !explicit && S.haveLabels) toast('The camera chosen in Settings isn’t connected, so the best available one is being used.', 5000);
+  if (settings.cameraId && !explicit && S.haveLabels && S.camMissToast !== settings.cameraId && (S.camMissToast = settings.cameraId)) toast('The camera chosen in Settings isn’t connected, so the best available one is being used.', 5000);
   const order = [];
   if (explicit) order.push(explicit);
   if (preferId && !order.includes(preferId)) order.push(preferId);
@@ -2301,18 +2315,19 @@ $('#layouts').addEventListener('click', (e) => {
 /* ---------- shooting ---------- */
 function layoutGuide() {
   const L = LAYOUTS[S.layout], W = window.innerWidth, H = window.innerHeight;
-  const small = W < 700, short = H < 540 && W > H, top = short ? 50 : small ? 84 : 100, bottom = short ? 72 : small ? 104 : 136, side = short ? 60 : small ? 14 : 48;
-  const aw = W - side * 2, ah = H - top - bottom;
-  let w = aw, h = w / L.aspect; if (h > ah) { h = ah; w = h * L.aspect; }
-  const x = (W - w) / 2, y = top + (ah - h) / 2;
+  const small = W < 700, short = H < 540 && W > H;
+  // the photo area is as big as the screen allows; whatever is left over is plain, never camera picture
+  let w = W, h = w / L.aspect; if (h > H) { h = H; w = h * L.aspect; }
+  const x = (W - w) / 2, y = (H - h) / 2;
+  for (const [k, v] of [['--gx', x], ['--gy', y], ['--gw', w], ['--gh', h]]) app.style.setProperty(k, v + 'px');
   S.guide = { x, y, w, h };
   for (const el of [$('#guide'), $('#freeze')]) Object.assign(el.style, { left: x + 'px', top: y + 'px', width: w + 'px', height: h + 'px' });
-  $('#nice').style.top = (y + h - 64) + 'px';
-  $('#nextUp').style.top = (y + 24) + 'px';
-  { // number near the camera (above the frame when there's room), caption at the bottom edge: faces stay clear
-    const ring = small ? 112 : short ? 84 : Math.min(200, Math.min(W, H) * 0.24), roomy = y - 84 > ring + 20, cd = $('#countdown');
-    cd.style.setProperty('--ct', (roomy ? y - ring - 16 : y + 14) + 'px');
-    cd.style.setProperty('--cc', (H - y - h > (short ? 90 : 190) ? y + h + 14 : y + h - (short ? 42 : 64)) + 'px');
+  $('#nice').style.top = Math.min(y + h - 64, H - (small ? 150 : 140)) + 'px';
+  $('#nextUp').style.top = Math.max(y + 24, short ? 52 : 88) + 'px';
+  { // number near the top by the camera (above the picture when there's room), caption near the bottom: faces stay clear
+    const ring = small ? 112 : short ? 84 : Math.min(200, Math.min(W, H) * 0.24), roomy = y > ring + 100, cd = $('#countdown');
+    cd.style.setProperty('--ct', (roomy ? y - ring - 16 : Math.max(y + 14, short ? 46 : 82)) + 'px');
+    cd.style.setProperty('--cc', (H - y - h > 190 ? y + h + 14 : Math.min(y + h - 64, H - (short ? 96 : 148))) + 'px');
   }
 }
 window.addEventListener('resize', () => { if (S.screen === 'shoot') layoutGuide(); });
@@ -2344,7 +2359,7 @@ var prepDone = null;
 function waitReady(token) {
   const app_ = app; app_.classList.add('prepping');
   $('#prep').hidden = false; $('#prepZoom').hidden = !settings.guestZoom;
-  $('#shotLabel').textContent = window.innerWidth < 560 ? 'Get ready' : 'Get ready — fit everyone in the frame';
+  $('#shotLabel').textContent = window.innerWidth < 560 ? 'Get ready' : 'Get ready — get everyone in the picture';
   $('#guideTag').classList.add('show');
   setZoom(Z.level);
   return new Promise((res) => {
@@ -2380,11 +2395,9 @@ $('#zoomOut').addEventListener('click', () => setZoom(Math.round((Z.level - 0.25
 function sourceRect() {
   const vw = video.videoWidth, vh = video.videoHeight, g = S.guide;
   if (!vw || !vh || !g) return null;
-  const ew = video.clientWidth, eh = video.clientHeight, sc = Math.max(ew / vw, eh / vh);
-  const ox = (ew - vw * sc) / 2, oy = (eh - vh * sc) / 2;
-  // digital zoom scales the preview about its centre, so map the guide back through it
-  const z = Z.digital || 1, gx = ew / 2 + (g.x - ew / 2) / z, gy = eh / 2 + (g.y - eh / 2) / z;
-  let sx = (gx - ox) / sc, sy = (gy - oy) / sc, sw = g.w / z / sc, sh = g.h / z / sc;
+  // the preview fills the photo area exactly (centred, cropped to its shape), and so does the photo
+  const sc = Math.max(g.w / vw, g.h / vh) * (Z.digital || 1);
+  let sw = g.w / sc, sh = g.h / sc, sx = (vw - sw) / 2, sy = (vh - sh) / 2;
   sx = Math.max(0, sx); sy = Math.max(0, sy); sw = Math.min(sw, vw - sx); sh = Math.min(sh, vh - sy);
   return { sx, sy, sw, sh };
 }
