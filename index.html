@@ -699,7 +699,8 @@ dialog#reprint::backdrop{background:rgba(8,6,5,.65)}
   .split>.preview figcaption{font-size:12px;margin-top:4px}
   #screen-start .preview img,#screen-pick .edit-wrap img{max-height:34vh!important}
   #screen-review .preview img,#screen-review .edit-wrap img{max-height:44vh!important;width:auto;max-width:100%}
-  .split>.side{display:flex;flex-direction:column;gap:12px;flex:1 0 auto}
+  .split>.side{display:flex;flex-direction:column;gap:12px;flex:1 0 auto;width:100%;max-width:100%;min-width:0}
+  .split>.side>*{min-width:0;max-width:100%}
   #screen-start .side{text-align:left}
   #screen-start .lede{display:none}
   .layouts{justify-content:flex-start;gap:8px}
@@ -3393,7 +3394,7 @@ function paintUpStatusNow() {
   box.classList.toggle('err', err.length > 0); box.classList.toggle('ok', allDone);
   const busy = rows.find((r) => r.stage === 'uploading' || r.stage === 'making'), firstDone = rows.find((r) => r.stage === 'done');
   const head = err.length ? ['Upload stopped', `${err[0].err || 'Something went wrong.'} Check the laptop’s internet, then tap Retry.${settings.printEnabled ? ' Printing still works.' : ''}`]
-    : allDone ? ['All files are ready. Scan now!', 'Both codes work — safe to move on once they’ve scanned.']
+    : allDone ? ['All files are ready. Scan now!', rows.length > 1 ? 'Both codes work — safe to move on once they’ve scanned.' : 'The code works — safe to move on once they’ve scanned.']
     : [`Uploading ${Math.min(done + 1, rows.length)} of ${rows.length} files…`, busy ? `${qrLabel(busy.k)} · ${busy.stage === 'making' ? 'getting ready' : Math.round((busy.pct || 0) * 100) + '%'}${firstDone ? ` — the ${qrLabel(firstDone.k)} QR already works` : ''}` : 'Starting…'];
   box.innerHTML = `<div class="up-head"><div><strong></strong><small></small></div>${err.length ? '<button type="button" class="btn btn-light btn-sm" id="btnRetryUp">Retry upload</button>' : ''}</div><div class="up-all"><i></i></div><div class="up-rows"></div>`;
   box.querySelector('strong').textContent = head[0]; box.querySelector('small').textContent = head[1];
